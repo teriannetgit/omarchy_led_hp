@@ -1,0 +1,129 @@
+#!/bin/bash
+# omen-light: talk to the HP OMEN desktop lighting firmware (HP BIOS WMI
+# command 0x20009) through the acpi_call kernel module.
+# SPDX-License-Identifier: MIT
+#
+# Runs as root. It only ever sends the lighting command, with a fixed set of
+# command types, and validates every argument; caller text never reaches ACPI
+# except as validated hex. The sudo rule installed by setup-hp-lighting.sh
+# allows only `get-color` and `set-color RRGGBB` without a password; the raw
+# table commands below are for research and need a real `sudo`.
+#
+# Safety: refuses to run on non-HP machines, and refuses writes on boards
+# other than the tested ones unless root creates /etc/omen-light/allow-untested.
+#
+#   omen-light support            type 1: is lighting supported (4 bytes)
+#   omen-light get-colors         type 2: colour table (128 bytes)
+#   omen-light set-colors HEX256  type 3: write colour table (128 bytes as 256 hex chars)
+#   omen-light get-state          type 4: on/off state (4 bytes)
+#   omen-light set-state HEX8     type 5: write state (4 bytes as 8 hex chars)
+#   omen-light get-anim BYTE      type 6: animation table for index BYTE (0-255)
+#   omen-light set-anim HEX256    type 7: write animation table (128 bytes)
+#   omen-light set-color RRGGBB   static colour on the case/fan lighting (000000 = off)
+#   omen-light get-color          current static colour as RRGGBB
+#   omen-light --dry-run ...      print the acpi_call line instead of running it
+#
+# Lighting table (types 6/7, index 0), worked out on an OMEN 16L TG03 (board 8D31):
+#   byte 0 zone (only 0)   byte 1 effect (1 static; 0 and 3 accepted, no animation seen)
+#   byte 2 unknown (any)   byte 3 0x0a (speed?)   byte 4 colour count 1-16 (4 kept)
+#   bytes 5.. RGB triples.  Only the first 17 bytes are stored.
+#
+# Output: "PASS <rc> <hex data>[ TRUNCATED]" or "FAIL <rc>" (rc is the firmware's return code).
+set -euo pipefail
+export PATH=/usr/bin:/bin
+
+METHOD='\_SB.WMID.WMAA'
+COMMAND=0x00020009
+# Boards (DMI board_name) where the lighting table layout was verified.
+TESTED_BOARDS=" 8D31 "
+ALLOW_UNTESTED=/etc/omen-light/allow-untested
+
+dry=false
+if [ "${1:-}" = "--dry-run" ]; then dry=true; shift; fi
+
+die() { echo "omen-light: $*" >&2; exit 2; }
+
+le32() { # little-endian hex of a 32-bit number
+  local n=$(( $1 ))
+  printf '%02x%02x%02x%02x' $((n & 255)) $(((n >> 8) & 255)) $(((n >> 16) & 255)) $(((n >> 24) & 255))
+}
+
+hexarg() { # validate exact-length hex
+  local value="$1" len="$2"
+  [[ "$value" =~ ^[0-9A-Fa-f]+$ ]] && [ "${#value}" -eq "$len" ] || die "expected $len hex characters"
+  echo "${value,,}"
+}
+
+# call TYPE OUTSIZE DATAHEX
+call() {
+  local type=$1 outsize=$2 data=$3
+  local mid
+  case $outsize in 0) mid=1 ;; 4) mid=2 ;; 128) mid=3 ;; *) die "bad output size" ;; esac
+  local size=$(( ${#data} / 2 ))
+  # Header: "SECU", command, command type, data size; then data padded to 128 bytes.
+  local buf="53454355$(le32 $COMMAND)$(le32 "$type")$(le32 $size)$data"
+  while [ ${#buf} -lt $(( (16 + 128) * 2 )) ]; do buf+="00"; done
+  local line="$METHOD 0 $mid b$buf"
+  if $dry; then echo "$line"; return; fi
+
+  [ "$(id -u)" -eq 0 ] || die "must run as root (sudo omen-light ...)"
+  local vendor board
+  vendor=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)
+  board=$(cat /sys/class/dmi/id/board_name 2>/dev/null || true)
+  [ "$vendor" = "HP" ] || die "not an HP machine (vendor '${vendor:0:40}')"
+  if [ "$outsize" -eq 0 ] && [[ "$TESTED_BOARDS" != *" $board "* ]] && [ ! -e "$ALLOW_UNTESTED" ]; then
+    die "board '${board:0:40}' is untested; writes are disabled (see README, 'Other HP models')"
+  fi
+  [ -e /proc/acpi/call ] || modprobe acpi_call || die "acpi_call module not available"
+  local out
+  exec 9<>/proc/acpi/call
+  flock 9
+  printf '%s' "$line" > /proc/acpi/call
+  out=$(tr -d '\000' < /proc/acpi/call)
+  exec 9>&-
+  case "$out" in
+    Error:*|"not called"*) die "acpi_call: $out" ;;
+  esac
+  # Result is a buffer "{0x50, 0x41, ...}": signature, return code, data.
+  # acpi_call keeps only ~41 bytes and then ends the reply with "," instead of "}".
+  local body=${out//[\{\} $'\n']/} hex="" h b truncated=""
+  [[ "$out" == *"," ]] && truncated=" TRUNCATED"
+  local -a parts
+  IFS=',' read -ra parts <<< "$body"
+  for b in "${parts[@]}"; do
+    [[ "$b" =~ ^0x[0-9a-fA-F]{1,2}$ ]] || continue
+    printf -v h '%02x' "$b"
+    hex+=$h
+  done
+  [ ${#hex} -ge 16 ] || die "unexpected reply: ${out:0:200}"
+  local sig=${hex:0:8} rc=$(( 0x${hex:14:2}${hex:12:2}${hex:10:2}${hex:8:2} ))
+  if [ "$sig" = "50415353" ]; then
+    echo "PASS $rc ${hex:16}$truncated"
+  else
+    echo "FAIL $rc"
+    return 1
+  fi
+}
+
+case "${1:-}" in
+  support)    call 1 4 "" ;;
+  get-colors) call 2 128 "" ;;
+  set-colors) data=$(hexarg "${2:-}" 256) || exit 2; call 3 0 "$data" ;;
+  get-state)  call 4 4 "" ;;
+  set-state)  data=$(hexarg "${2:-}" 8) || exit 2; call 5 0 "$data" ;;
+  get-anim)
+    [[ "${2:-}" =~ ^[0-9]{1,3}$ ]] && [ "$2" -le 255 ] || die "get-anim needs an index 0-255"
+    call 6 128 "$(printf "%02x" "$((10#$2))")" ;;
+  set-anim)   data=$(hexarg "${2:-}" 256) || exit 2; call 7 0 "$data" ;;
+  set-color)
+    rgb=$(hexarg "${2:-}" 6) || exit 2
+    data="0001000a01$rgb"
+    while [ ${#data} -lt 256 ]; do data+="00"; done
+    call 7 0 "$data" ;;
+  get-color)
+    out=$(call 6 128 "00") || { echo "$out"; exit 1; }
+    hex=${out#PASS * }
+    [ "${hex:8:2}" != "00" ] || { echo "FAIL 0"; exit 1; }
+    echo "${hex:10:6}" ;;
+  *) sed -n '2,25p' "$0" >&2; exit 2 ;;
+esac
