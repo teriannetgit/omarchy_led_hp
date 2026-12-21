@@ -18,9 +18,11 @@
   "tooltip.off": "RGB lights: off",
   "tooltip.none": "RGB lights: no devices found",
   "error.detect": "OpenRGB could not list devices. Is it installed?",
+  "error.timeout": "OpenRGB did not answer in time. Use Refresh to try again.",
   "error.apply": "OpenRGB could not apply the change.",
   "hint": "Right click the bar icon to turn the lights off or on. The last palette swatch is your theme's accent.",
   "hpDevice": "HP OMEN case lighting",
   "hpStatic": "The HP case lighting shows a solid colour in every effect.",
-  "error.hp": "The HP case lighting could not be changed."
+  "error.hp": "The HP case lighting could not be changed.",
+  "error.hpProbe": "The HP lighting helper did not answer in time. Use Refresh to try again."
 }

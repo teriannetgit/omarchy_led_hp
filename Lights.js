@@ -159,8 +159,33 @@ function hpCommand(state) {
   return ["sudo", "-n", HP_HELPER, "set-color", rgb]
 }
 
+// Detection must never hang the widget or fill memory: each probe gets a
+// deadline (timeout sends TERM, then KILL 2 s later) and its stdout is cut at
+// a byte limit before the shell collects it. Exit codes: 124 deadline passed,
+// 127 command not found, 141 output over the limit, else the command's own.
+var PROBE_SECONDS = 10
+var APPLY_SECONDS = 15
+var HP_OUTPUT_BYTES = 256
+
+// argv only: the command and its arguments are passed as positional
+// parameters, never spliced into the script text.
+function boundedCommand(argv, seconds, maxBytes) {
+  return ["bash", "-c",
+    "set -o pipefail; s=$1 n=$2; shift 2; timeout -k 2 \"$s\" \"$@\" 2>/dev/null | head -c \"$n\"",
+    "bounded", String(seconds), String(maxBytes)].concat(argv)
+}
+
+// For commands whose output is not read: a deadline only.
+function limitedCommand(argv, seconds) {
+  return ["timeout", "-k", "2", String(seconds)].concat(argv)
+}
+
 function hpProbeCommand() {
-  return ["sudo", "-n", HP_HELPER, "get-color"]
+  return boundedCommand(["sudo", "-n", HP_HELPER, "get-color"], PROBE_SECONDS, HP_OUTPUT_BYTES)
+}
+
+function openrgbProbeCommand() {
+  return boundedCommand(["openrgb", "--noautoconnect", "-ld"], PROBE_SECONDS, MAX_OUTPUT)
 }
 
 // argv for one openrgb call applying the state to the given devices

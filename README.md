@@ -78,13 +78,13 @@ sudo -n omen-light get-color     # prints the current colour, e.g. ff0000
 
 To update: `omarchy plugin update teriannet.rgblights`, or `git pull` and
 `./install.sh` again in a checkout. If the helper changed (or you edit
-`helper/omen-light`, reinstall it as root:
-`sudo install -o root -g root -m 755 helper/omen-light /usr/local/bin/omen-light`.
+`helper/omen-light`), run `./setup-hp-lighting.sh` again: it updates only the
+files it installed.
 
 ## Uninstall
 
 ```bash
-./uninstall-hp-lighting.sh   # first: the HP helper, its sudo rule, acpi_call at boot
+./uninstall-hp-lighting.sh   # first: the HP helper, its sudo rule, its acpi_call boot file
 ./uninstall.sh               # the bar widget (either install method) and its saved state
 ```
 
@@ -102,14 +102,22 @@ calling a firmware (ACPI/WMI) method as root.
 - The helper `/usr/local/bin/omen-light` is root-owned. It only ever sends HP's
   lighting command (WMI `0x20009`), with a fixed set of sub-commands, and checks
   every argument (hex of an exact length; nothing else reaches the firmware).
-- A sudo rule (`/etc/sudoers.d/omen-light`) lets your user run **only**
+- A sudo rule (`/etc/sudoers.d/teriannet-rgblights`) lets your user run **only**
   `omen-light get-color` and `omen-light set-color RRGGBB` without a password —
   what the widget needs. The raw table commands used for research
   (`set-anim`, `set-colors`, `set-state`) need a real `sudo` with your password.
+- Setup and removal touch only files the plugin installed: the helper, the sudo
+  rule and `/etc/modules-load.d/teriannet-rgblights.conf` each carry a
+  `# Managed by teriannet.rgblights` line. Setup refuses to replace a file
+  without it, and the uninstaller keeps one. The uninstaller does not unload
+  `acpi_call`, which other tools may use: unload it yourself with
+  `sudo modprobe -r acpi_call` if nothing else needs it, and remove the
+  package with `sudo pacman -Rns acpi_call-dkms`.
 - The helper refuses to run on non-HP machines, and refuses to write on boards
   other than the tested one (see below).
 - The widget treats all command output and the state file as untrusted: device
-  names are shown as plain text, sizes are capped, colours and numbers are
+  names are shown as plain text, every `openrgb` and helper call has a deadline,
+  probe output is cut at a byte limit before it is read, sizes are capped, colours and numbers are
   validated, and commands are built as argument lists (no shell interpolation).
 
 This is unofficial, reverse-engineered firmware access. It worked without any

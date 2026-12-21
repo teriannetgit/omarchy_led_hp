@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "teriannet.rgblights",
   "name": "RGB Lights",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "teriannet",
   "description": "Control RGB lighting (OpenRGB devices and HP OMEN desktop case lighting) from the bar",
   "kinds": ["bar-widget"],

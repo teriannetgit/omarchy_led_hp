@@ -28,7 +28,9 @@ BarWidget {
   property var openrgbDevices: []
   property bool hpAvailable: false
   readonly property var devices: hpAvailable ? openrgbDevices.concat([Lights.hpDevice()]) : openrgbDevices
-  property int probesRunning: 0
+  // One detection run: both probes report once, by exit or by the watchdog.
+  property bool openrgbProbed: true
+  property bool hpProbed: true
   property bool detecting: false
   property bool detected: false
   // One message per backend, so a success on one doesn't hide the other's error.
@@ -75,15 +77,17 @@ BarWidget {
     var argv = Lights.buildCommand(currentState(), openrgbDevices)
     if (!argv) return
     if (applyProc.running) { applyPending = true; return }
-    applyProc.command = argv
+    applyProc.command = Lights.limitedCommand(argv, Lights.APPLY_SECONDS)
     applyProc.running = true
+    applyWatchdog.restart()
   }
 
   function applyHp() {
     if (!hpAvailable) return
     if (hpProc.running) { hpPending = true; return }
-    hpProc.command = Lights.hpCommand(currentState())
+    hpProc.command = Lights.limitedCommand(Lights.hpCommand(currentState()), Lights.APPLY_SECONDS)
     hpProc.running = true
+    hpWatchdog.restart()
   }
 
   function setMode(id) {
@@ -107,22 +111,68 @@ BarWidget {
     commit()
   }
 
+  // Each probe is bounded (Lights.boundedCommand); the watchdog below also
+  // stops any probe still running, so Refresh always becomes usable again.
   function detect() {
-    if (!hardware || probesRunning > 0) return
+    if (!hardware || detecting) return
+    // A probe stopped by the watchdog may still be exiting; Refresh again then.
+    if (detectProc.running || hpCheckProc.running || hpProbeProc.running) return
     detecting = true
     openrgbError = ""
     hpError = ""
-    probesRunning = 2
+    openrgbProbed = false
+    hpProbed = false
+    probeWatchdog.restart()
     detectProc.running = true
     hpCheckProc.running = true
   }
 
-  function probeDone() {
-    probesRunning = Math.max(0, probesRunning - 1)
-    if (probesRunning > 0) return
+  function openrgbProbeDone(devices, error) {
+    if (openrgbProbed) return
+    openrgbProbed = true
+    openrgbDevices = devices
+    openrgbError = error
+    probesFinished()
+  }
+
+  function hpProbeDone(available, error) {
+    if (hpProbed) return
+    hpProbed = true
+    hpAvailable = available
+    hpError = error
+    probesFinished()
+  }
+
+  function probesFinished() {
+    if (!openrgbProbed || !hpProbed) return
+    probeWatchdog.stop()
     detecting = false
     detected = true
     maybeRestore()
+  }
+
+  Timer {
+    id: probeWatchdog
+    interval: (Lights.PROBE_SECONDS + 5) * 1000
+    onTriggered: {
+      detectProc.running = false
+      hpCheckProc.running = false
+      hpProbeProc.running = false
+      root.openrgbProbeDone([], strings.t("error.timeout"))
+      root.hpProbeDone(false, strings.t("error.hpProbe"))
+    }
+  }
+
+  // Apply calls are bounded too, so a stalled one can't block later changes.
+  Timer {
+    id: applyWatchdog
+    interval: (Lights.APPLY_SECONDS + 5) * 1000
+    onTriggered: applyProc.running = false
+  }
+  Timer {
+    id: hpWatchdog
+    interval: (Lights.APPLY_SECONDS + 5) * 1000
+    onTriggered: hpProc.running = false
   }
 
   function maybeRestore() {
@@ -165,16 +215,14 @@ BarWidget {
   Process {
     id: detectProc
     // Exit 127 (no openrgb) is not an error: the HP lighting works without it.
-    command: ["sh", "-c", "command -v openrgb >/dev/null || exit 127; exec openrgb --noautoconnect -ld"]
+    // 124 means it ran past its deadline, 141 that its output was too long.
+    command: Lights.openrgbProbeCommand()
     stdout: StdioCollector { id: detectOut }
     onExited: function(exitCode) {
-      if (exitCode !== 0) {
-        root.openrgbDevices = []
-        if (exitCode !== 127) root.openrgbError = strings.t("error.detect")
-      } else {
-        root.openrgbDevices = Lights.parseDevices(detectOut.text)
-      }
-      root.probeDone()
+      if (exitCode === 0) root.openrgbProbeDone(Lights.parseDevices(detectOut.text), "")
+      else if (exitCode === 127) root.openrgbProbeDone([], "")
+      else if (exitCode === 124) root.openrgbProbeDone([], strings.t("error.timeout"))
+      else root.openrgbProbeDone([], strings.t("error.detect"))
     }
   }
 
@@ -183,8 +231,9 @@ BarWidget {
     id: hpCheckProc
     command: ["test", "-x", Lights.HP_HELPER]
     onExited: function(exitCode) {
+      if (root.hpProbed) return
       if (exitCode === 0) hpProbeProc.running = true
-      else { root.hpAvailable = false; root.probeDone() }
+      else root.hpProbeDone(false, "")
     }
   }
 
@@ -194,14 +243,16 @@ BarWidget {
     command: Lights.hpProbeCommand()
     stdout: StdioCollector { id: hpProbeOut }
     onExited: function(exitCode) {
-      root.hpAvailable = exitCode === 0 && Lights.parseHpColor(hpProbeOut.text) !== ""
-      root.probeDone()
+      // No helper rule or no answer just means no HP lighting; only a stall is reported.
+      if (exitCode === 124) root.hpProbeDone(false, strings.t("error.hpProbe"))
+      else root.hpProbeDone(exitCode === 0 && Lights.parseHpColor(hpProbeOut.text) !== "", "")
     }
   }
 
   Process {
     id: hpProc
     onExited: function(exitCode) {
+      hpWatchdog.stop()
       root.hpError = exitCode === 0 ? "" : strings.t("error.hp")
       if (root.hpPending) {
         root.hpPending = false
@@ -213,6 +264,7 @@ BarWidget {
   Process {
     id: applyProc
     onExited: function(exitCode) {
+      applyWatchdog.stop()
       root.openrgbError = exitCode === 0 ? "" : strings.t("error.apply")
       if (root.applyPending) {
         root.applyPending = false

@@ -2,6 +2,7 @@
 # omen-light: talk to the HP OMEN desktop lighting firmware (HP BIOS WMI
 # command 0x20009) through the acpi_call kernel module.
 # SPDX-License-Identifier: MIT
+# Managed by teriannet.rgblights (setup-hp-lighting.sh)
 #
 # Runs as root. It only ever sends the lighting command, with a fixed set of
 # command types, and validates every argument; caller text never reaches ACPI

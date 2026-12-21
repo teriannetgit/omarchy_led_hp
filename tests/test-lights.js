@@ -3,7 +3,7 @@ const fs = require("fs")
 const path = require("path")
 const assert = require("assert")
 const src = fs.readFileSync(path.join(__dirname, "../Lights.js"), "utf8").replace(".pragma library", "")
-const L = new Function(src + "\nreturn { MODES, PRESETS, parseDevices, parseState, serializeState, buildCommand, scaleColor, availableModes, validColor, hpDevice, hpCommand, parseHpColor, scaleColorGamma }")()
+const L = new Function(src + "\nreturn { MODES, PRESETS, parseDevices, parseState, serializeState, buildCommand, scaleColor, availableModes, validColor, hpDevice, hpCommand, parseHpColor, scaleColorGamma, boundedCommand, limitedCommand, hpProbeCommand, openrgbProbeCommand, PROBE_SECONDS, MAX_OUTPUT, HP_OUTPUT_BYTES }")()
 
 let passed = 0
 function test(name, fn) { fn(); passed++; console.log("ok - " + name) }
@@ -113,6 +113,47 @@ test("HP probe output is validated", () => {
   assert.strictEqual(L.parseHpColor("FAIL 5"), "")
   assert.strictEqual(L.parseHpColor("<b>x</b>"), "")
   assert.strictEqual(L.parseHpColor(""), "")
+})
+
+// Probes are bounded in time and output; run the real wrapper with bash.
+const { spawnSync } = require("child_process")
+function runArgv(argv) {
+  const r = spawnSync(argv[0], argv.slice(1), { encoding: "utf8", timeout: 20000 })
+  return { code: r.status, out: r.stdout }
+}
+
+test("bounded command passes output and exit code through", () => {
+  assert.deepStrictEqual(runArgv(L.boundedCommand(["printf", "a b\n"], 5, 100)), { code: 0, out: "a b\n" })
+  assert.strictEqual(runArgv(L.boundedCommand(["false"], 5, 100)).code, 1)
+})
+
+test("bounded command stops a stalled probe", () => {
+  const t0 = Date.now()
+  const r = runArgv(L.boundedCommand(["sleep", "30"], 1, 100))
+  assert.strictEqual(r.code, 124)
+  assert.ok(Date.now() - t0 < 5000, "took " + (Date.now() - t0) + " ms")
+})
+
+test("bounded command caps output and fails on overflow", () => {
+  const r = runArgv(L.boundedCommand(["yes"], 5, 1000))
+  assert.ok(r.out.length <= 1000, "got " + r.out.length + " bytes")
+  assert.notStrictEqual(r.code, 0)
+})
+
+test("bounded command reports a missing program as 127", () => {
+  assert.strictEqual(runArgv(L.boundedCommand(["no-such-program-xyz"], 5, 100)).code, 127)
+})
+
+test("bounded command never splices arguments into the script", () => {
+  const r = runArgv(L.boundedCommand(["printf", "%s", "$(echo pwned); `id`"], 5, 100))
+  assert.deepStrictEqual(r, { code: 0, out: "$(echo pwned); `id`" })
+})
+
+test("probe commands are bounded", () => {
+  const hp = L.hpProbeCommand(), orgb = L.openrgbProbeCommand()
+  assert.deepStrictEqual(hp.slice(3), ["bounded", String(L.PROBE_SECONDS), String(L.HP_OUTPUT_BYTES), "sudo", "-n", "/usr/local/bin/omen-light", "get-color"])
+  assert.deepStrictEqual(orgb.slice(3), ["bounded", String(L.PROBE_SECONDS), String(L.MAX_OUTPUT), "openrgb", "--noautoconnect", "-ld"])
+  assert.deepStrictEqual(L.limitedCommand(["openrgb", "-d", "0"], 15), ["timeout", "-k", "2", "15", "openrgb", "-d", "0"])
 })
 
 console.log(passed + " tests passed")
