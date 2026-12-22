@@ -6,7 +6,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "Lights.js" as Lights
 
-// Controls RGB lighting through OpenRGB, omen-light and th80ctl.
+// Controls RGB lighting through OpenRGB, omen-light and the bundled TH80 helper.
 // Left click opens a card with power, effect, colour, brightness and speed;
 // right click turns the lights off or back on. The chosen look is saved and
 // re-applied when the shell starts, since some devices forget it on reboot.
@@ -24,7 +24,7 @@ BarWidget {
   // then no openrgb process runs and the state file is left alone.
   property bool hardware: true
 
-  readonly property string th80Helper: Quickshell.env("HOME") + "/.local/bin/th80ctl"
+  readonly property string th80Helper: decodeURIComponent(Qt.resolvedUrl("th80-led").toString().replace(/^file:\/\//, ""))
   property var openrgbDevices: []
   property bool hpAvailable: false
   property bool th80Available: false
@@ -166,7 +166,8 @@ BarWidget {
     if (th80Probed) return
     th80Probed = true
     th80Available = result === "ready"
-    th80Error = result === "error" ? strings.t("error.th80Probe") : ""
+    th80Error = result === "permission" ? strings.t("error.th80Permission")
+      : result === "error" ? strings.t("error.th80Probe") : ""
     // Refresh also resyncs a reconnected keyboard. Startup uses maybeRestore.
     if (restored && hasSavedState) applyTh80()
     probesFinished()

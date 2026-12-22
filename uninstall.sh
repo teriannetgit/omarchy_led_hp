@@ -1,6 +1,7 @@
 #!/bin/bash
 # Remove the RGB Lights bar plugin (installed with ./install.sh or with
 # `omarchy plugin add`) and its saved state. No sudo needed.
+# Run ./setup-th80.sh --remove first if you installed the TH80 rule.
 # Run ./uninstall-hp-lighting.sh first if you set up the HP helper.
 set -euo pipefail
 id="teriannet.rgblights"

@@ -166,7 +166,7 @@ test("probe commands are bounded", () => {
   assert.deepStrictEqual(L.limitedCommand(["openrgb", "-d", "0"], 15), ["timeout", "-k", "2", "15", "openrgb", "-d", "0"])
 })
 
-const keyboard = "/home/test user/.local/bin/th80ctl"
+const keyboard = "/home/test user/.config/omarchy/plugins/teriannet.rgblights/th80-led"
 const orange = { on: true, mode: "static", color: "ff6a00", brightness: 34, speed: 42 }
 test("TH80 uses the shared colour, native brightness and power", () => {
   assert.deepStrictEqual(L.th80Command(keyboard, orange),
@@ -188,6 +188,7 @@ test("TH80 probe distinguishes an absent helper or keyboard from a failure", () 
   assert.strictEqual(L.th80ProbeResult(127, ""), "absent")
   assert.strictEqual(L.th80ProbeResult(1, '{"ok":false,"code":"not_found"}'), "absent")
   assert.strictEqual(L.th80ProbeResult(1, '{"ok":false,"code":"permission"}'), "error")
+  assert.strictEqual(L.th80ProbeResult(1, '{"ok":false,"code":"permission_denied"}'), "permission")
   assert.strictEqual(L.th80ProbeResult(124, ""), "error")
   assert.strictEqual(L.th80ProbeResult(0, "{}"), "error")
 })

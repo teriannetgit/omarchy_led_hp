@@ -1,0 +1,165 @@
+#!/usr/bin/python3 -I
+"""LED-only USB control for the wired EPOMAKER TH80 Pro V2 (320f:5055)."""
+import argparse
+import fcntl
+import json
+import os
+import re
+import select
+import time
+from datetime import datetime
+from pathlib import Path
+
+EFFECTS = {"wave": 1, "spectrum": 4, "breathing": 5, "static": 6}
+HID_ID = "HID_ID=0003:0000320F:00005055"
+# Vendor page FF1C, usage 92, application collection, report ID 04.
+CONTROL = bytes.fromhex("06 1c ff 09 92 a1 01 85 04")
+
+
+def find_device(root=Path("/sys/class/hidraw")):
+    for node in sorted(root.glob("hidraw*")):
+        device = node / "device"
+        try:
+            if HID_ID not in (device / "uevent").read_text().splitlines():
+                continue
+            if (device / "report_descriptor").read_bytes().startswith(CONTROL):
+                return Path("/dev") / node.name
+        except FileNotFoundError:
+            continue  # Disconnected during enumeration.
+    return None
+
+
+def packet(cmd, payload=b"", offset=0):
+    if len(payload) > 56:
+        raise ValueError("Oversized HID payload")
+    frame = bytearray(64)
+    frame[0] = 4
+    frame[3:6] = bytes([cmd, len(payload), offset])
+    frame[8:8 + len(payload)] = payload
+    frame[1:3] = sum(frame[3:]).to_bytes(2, "little")
+    return frame
+
+
+def exchange(fd, cmd, payload=b"", offset=0):
+    if cmd == 2:
+        time.sleep(0.1)  # Firmware needs time before closing a transaction.
+    if os.write(fd, packet(cmd, payload, offset)) != 64:
+        raise OSError("Short HID write")
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        if not select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]:
+            break
+        reply = os.read(fd, 64)
+        if not reply:
+            raise OSError("Keyboard disconnected")
+        if len(reply) >= 4 and reply[0] == 4 and reply[3] == cmd:
+            return reply[4:]
+    raise TimeoutError("No keyboard acknowledgement")
+
+
+def read_config(send):
+    # Initialize the configuration transfer, then read twelve four-byte words.
+    send(1)
+    for offset in range(0, 36, 4):
+        send(3, bytes(4), offset)
+    send(3, bytes(1), 36)
+    send(2)
+    cfg = bytearray()
+    for offset in range(0, 48, 4):
+        word = send(5, bytes(4), offset)
+        if len(word) < 4:
+            raise OSError("Short keyboard configuration read")
+        cfg.extend(word[:4])
+    return cfg
+
+
+def update_led(cfg, args, now):
+    if len(cfg) != 48:
+        raise ValueError("Invalid configuration length")
+    updated = cfg.copy()
+    if args.off:
+        updated[1:3] = bytes(2)
+    else:
+        updated[1] = EFFECTS[args.effect]
+        updated[2] = args.brightness
+        if args.speed is not None:
+            updated[3] = args.speed
+        updated[5] = args.rainbow
+        if args.color is not None:
+            updated[6:9] = bytes.fromhex(args.color)
+    if updated != cfg:
+        # A config write also resets the onboard RTC. Stamp local time in BCD.
+        updated[35:42] = bytes.fromhex(now.strftime("%S%M%H0%w%d%m%y"))
+    return updated
+
+
+def run(send, args):
+    cfg = read_config(send)
+    if args.action == "led":
+        new = update_led(cfg, args, datetime.now())
+        if new != cfg:
+            send(1)
+            send(6, new)
+            send(2)
+            cfg = new
+    return {"ok": True, "led": {"on": bool(cfg[1] and cfg[2]), "effect": cfg[1],
+            "brightness": cfg[2], "speed": cfg[3], "rainbow": bool(cfg[5]),
+            "color": cfg[6:9].hex().upper()}}
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--json", action="store_true", help="JSON output (default)")
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("status")
+    led = commands.add_parser("led", allow_abbrev=False)
+    group = led.add_mutually_exclusive_group(required=True)
+    group.add_argument("--off", action="store_true")
+    group.add_argument("--effect", choices=EFFECTS)
+    led.add_argument("--brightness", type=int, choices=range(1, 10))
+    led.add_argument("--speed", type=int, choices=range(10))
+    led.add_argument("--rainbow", type=int, choices=(0, 1))
+    led.add_argument("--color")
+    args = parser.parse_args(argv)
+    if args.action == "led":
+        if args.off:
+            if any(x is not None for x in (args.brightness, args.speed, args.rainbow, args.color)):
+                parser.error("--off takes no other settings")
+        elif args.brightness is None or args.rainbow is None:
+            parser.error("Specify brightness and rainbow")
+        elif not args.rainbow and args.color is None:
+            parser.error("Specify an RGB colour")
+        if args.color is not None and not re.fullmatch("[0-9A-Fa-f]{6}", args.color):
+            parser.error("Expected six hex digits")
+    return args
+
+
+def main():
+    args = parse_args()
+    try:
+        device = find_device()
+        if device is None:
+            print(json.dumps({"ok": False, "code": "not_found"}))
+            return 1
+        # Serialize configuration changes with the optional full TH80 widget.
+        runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+        with (runtime / f"th80ctl-{os.getuid()}.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with device.open("r+b", buffering=0) as hid:
+                fd = hid.fileno()
+                os.set_blocking(fd, False)
+                for _ in range(32):
+                    if not select.select([fd], [], [], 0.04)[0]:
+                        break
+                    os.read(fd, 64)
+                result = run(lambda *params: exchange(fd, *params), args)
+    except OSError as exc:
+        code = "permission_denied" if isinstance(exc, PermissionError) else "io_error"
+        print(json.dumps({"ok": False, "code": code, "error": str(exc)}))
+        return 1
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

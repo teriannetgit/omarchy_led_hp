@@ -131,7 +131,7 @@ function scaleColor(hex, brightness) {
   return out.toUpperCase()
 }
 
-// The optional TH80 helper owns USB access and preserves the screen settings.
+// The bundled TH80 helper owns USB access and preserves the screen settings.
 function th80Device() {
   return { name: "EPOMAKER TH80 Pro V2", type: "Keyboard", kind: "th80",
            modes: ["static", "breathing", "spectrum", "wave"] }
@@ -145,6 +145,7 @@ function th80ProbeResult(code, output) {
   if (code === 127) return "absent"
   var result
   try { result = JSON.parse(String(output).slice(0, 4096)) } catch (e) { return "error" }
+  if (code === 1 && result && result.code === "permission_denied") return "permission"
   if (code === 1 && result && result.code === "not_found") return "absent"
   return code === 0 && result && result.ok === true && result.led &&
     typeof result.led.on === "boolean" ? "ready" : "error"

@@ -23,6 +23,7 @@
   "hint": "Right click the bar icon to turn the lights off or on. The last palette swatch is your theme's accent.",
   "hpDevice": "HP OMEN case lighting",
   "hpStatic": "The HP case lighting shows a solid colour in every effect.",
+  "error.th80Permission": "TH80 USB access denied. Run setup-th80.sh from RGB Lights, reconnect the cable and use Refresh.",
   "error.th80Probe": "Could not read the TH80 keyboard. Check USB access and use Refresh.",
   "error.th80": "Could not change the TH80 lighting. Check the USB cable and use Refresh.",
   "error.hp": "The HP case lighting could not be changed.",

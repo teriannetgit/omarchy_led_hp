@@ -5,7 +5,7 @@ lighting from one place:
 
 - **HP OMEN desktop case/fan lighting** — which OpenRGB does not support —
   through HP's own BIOS lighting interface (worked out on an OMEN 16L TG03).
-- **EPOMAKER TH80 Pro V2 keyboard** over wired USB using `th80ctl`.
+- **EPOMAKER TH80 Pro V2 keyboard** over wired USB using the bundled `th80-led` helper.
 - **Anything [OpenRGB](https://openrgb.org) supports** (USB and SMBus RGB
   devices; developed with a Razer Firefly V2 mousepad).
 
@@ -33,9 +33,9 @@ the chosen colour. Brightness on the HP lights is done by scaling the colour.
 
 ### Keyboard lighting
 
-Install the TH80 widget's `~/.local/bin/th80ctl` and its USB access rule.
-Connect the keyboard by cable and click Refresh in RGB Lights. Check
-`th80ctl --json status` if the keyboard does not appear.
+Connect the keyboard by cable and click Refresh in RGB Lights. The bundled
+helper works independently of the TH80 widget. If USB access is denied,
+follow the optional setup below.
 
 Static and Breathing use the shared colour. Wave and Spectrum use the
 keyboard's own multicolour effects. Brightness maps to nine keyboard levels.
@@ -47,6 +47,7 @@ change, Refresh or shell startup. Screen slots and images stay untouched.
 
 - Omarchy (the shell plugin API, `omarchy plugin` and `omarchy bar` commands)
 - Arch Linux packages, as needed:
+  - `python` for the TH80 keyboard (standard library only)
   - `openrgb` for OpenRGB devices
   - `acpi_call-dkms` (installed by the HP setup script) for HP lighting
 - `node` only to run the tests
@@ -69,9 +70,19 @@ cd omarchy_led_hp
 ./install.sh
 ```
 
-The widget alone controls nothing until you set up at least one backend below.
+Choose the setup steps for your devices.
 The setup commands are run from the repository folder: your checkout, or
 `~/.config/omarchy/plugins/teriannet.rgblights` if you used `omarchy plugin add`.
+
+**EPOMAKER TH80 Pro V2** (optional, wired USB only)
+
+Run `./th80-led --json status` as your normal user. If it returns
+`"ok": true`, you already have access. For `permission_denied`, run
+`./setup-th80.sh` once in a terminal, reconnect the cable and click Refresh.
+The script uses sudo to install a udev rule granting the active desktop user
+read/write access to the keyboard's vendor HID interface (USB `320f:5055`,
+interface `03`). This permits other programs in that session to access that
+interface too. It leaves any existing TH80 widget rule in place.
 
 **OpenRGB devices** (optional, once, in a terminal):
 
@@ -104,7 +115,8 @@ files it installed.
 ## Uninstall
 
 ```bash
-./uninstall-hp-lighting.sh   # first: the HP helper, its sudo rule, its acpi_call boot file
+./setup-th80.sh --remove     # if installed, remove the RGB Lights USB rule and reconnect
+./uninstall-hp-lighting.sh   # the HP helper, its sudo rule, its acpi_call boot file
 ./uninstall.sh               # the bar widget (either install method) and its saved state
 ```
 
@@ -168,6 +180,9 @@ kernel's `hp-wmi` driver.
   root, so `omarchy plugin add` works). `Lights.js` holds the pure logic
   (parsing `openrgb -ld`, validating saved state, building commands) so it can
   be unit-tested with node.
+- `th80-led` reads the keyboard's configuration and writes only when LEDs
+  change. Each write refreshes the clock to local time and preserves image
+  slots, orientation, key lock and unrelated settings.
 - `helper/omen-light` — the root helper for the HP lighting, calling
   `\_SB.WMID.WMAA` (HP's BIOS WMI method) through `/proc/acpi/call`.
 - `docs/HP-LIGHTING.md` — how the HP lighting interface was worked out, and the
@@ -181,8 +196,8 @@ kernel's `hp-wmi` driver.
 tests/run.sh
 ```
 
-Runs the widget's logic tests (node) and the helper's argument and encoding
-tests (in `--dry-run` mode, no root and no firmware access).
+Runs Node.js widget tests, HP dry-run tests, Python keyboard tests with a
+simulated USB device, and udev rule validation. No root or hardware needed.
 
 ## Licence
 

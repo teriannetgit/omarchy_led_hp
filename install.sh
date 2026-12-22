@@ -9,11 +9,11 @@ cd "$(dirname "$0")"
 
 id="teriannet.rgblights"
 # The plugin's runtime files; the rest of the repo (helper, docs, tests) stays here.
-files=(manifest.json BarWidget.qml Lights.js i18n)
+files=(manifest.json BarWidget.qml Lights.js i18n th80-led setup-th80.sh)
 plugin_dir="$HOME/.config/omarchy/plugins/$id"
 
-command -v openrgb >/dev/null || echo "note: openrgb is not installed; only the HP case lighting (if set up) will be controlled" >&2
-if command -v node >/dev/null; then tests/run.sh >/dev/null; fi
+command -v openrgb >/dev/null || echo "note: openrgb is not installed; OpenRGB devices will be skipped" >&2
+if command -v node >/dev/null && command -v python3 >/dev/null; then tests/run.sh >/dev/null; fi
 omarchy plugin validate .
 
 updating=false
