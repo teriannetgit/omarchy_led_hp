@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "id": "teriannet.rgblights",
   "name": "RGB Lights",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "teriannet",
-  "description": "Control RGB lighting (OpenRGB devices and HP OMEN desktop case lighting) from the bar",
+  "description": "Control RGB lighting (OpenRGB devices, HP OMEN case lighting and EPOMAKER TH80 Pro V2 keyboards) from the bar",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
   "barWidget": {
     "displayName": "RGB Lights",
-    "description": "Control RGB lighting (OpenRGB devices and HP OMEN desktop case lighting) from the bar",
+    "description": "Control RGB lighting (OpenRGB devices, HP OMEN case lighting and EPOMAKER TH80 Pro V2 keyboards) from the bar",
     "category": "Tools",
     "allowMultiple": false,
     "defaultSection": "center"

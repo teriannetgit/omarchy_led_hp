@@ -3,7 +3,7 @@ const fs = require("fs")
 const path = require("path")
 const assert = require("assert")
 const src = fs.readFileSync(path.join(__dirname, "../Lights.js"), "utf8").replace(".pragma library", "")
-const L = new Function(src + "\nreturn { MODES, PRESETS, parseDevices, parseState, serializeState, buildCommand, scaleColor, availableModes, validColor, hpDevice, hpCommand, parseHpColor, scaleColorGamma, boundedCommand, limitedCommand, hpProbeCommand, hpProbeError, openrgbProbeCommand, PROBE_SECONDS, MAX_OUTPUT, HP_OUTPUT_BYTES }")()
+const L = new Function(src + "\nreturn { MODES, PRESETS, parseDevices, parseState, serializeState, buildCommand, scaleColor, availableModes, validColor, th80Device, th80ProbeResult, th80ProbeCommand, th80Command, hpDevice, hpCommand, parseHpColor, scaleColorGamma, boundedCommand, limitedCommand, hpProbeCommand, hpProbeError, openrgbProbeCommand, PROBE_SECONDS, MAX_OUTPUT, HP_OUTPUT_BYTES }")()
 
 let passed = 0
 function test(name, fn) { fn(); passed++; console.log("ok - " + name) }
@@ -164,6 +164,38 @@ test("probe commands are bounded", () => {
   assert.deepStrictEqual(hp.slice(3), ["bounded", String(L.PROBE_SECONDS), String(L.HP_OUTPUT_BYTES), "sudo", "-n", "/usr/local/bin/omen-light", "get-color"])
   assert.deepStrictEqual(orgb.slice(3), ["bounded", String(L.PROBE_SECONDS), String(L.MAX_OUTPUT), "openrgb", "--noautoconnect", "-ld"])
   assert.deepStrictEqual(L.limitedCommand(["openrgb", "-d", "0"], 15), ["timeout", "-k", "2", "15", "openrgb", "-d", "0"])
+})
+
+const keyboard = "/home/test user/.local/bin/th80ctl"
+const orange = { on: true, mode: "static", color: "ff6a00", brightness: 34, speed: 42 }
+test("TH80 uses the shared colour, native brightness and power", () => {
+  assert.deepStrictEqual(L.th80Command(keyboard, orange),
+    [keyboard, "led", "--effect", "static", "--brightness", "3", "--rainbow", "0", "--color", "FF6A00"])
+  assert.deepStrictEqual(L.th80Command(keyboard, {...orange, on: false}), [keyboard, "led", "--off"])
+  assert.strictEqual(L.th80Command(keyboard, {...orange, color: "--off"}), null)
+})
+test("TH80 maps animation speed and brightness limits", () => {
+  assert.deepStrictEqual(L.th80Command(keyboard, {...orange, mode: "breathing", brightness: 5, speed: 100}),
+    [keyboard, "led", "--effect", "breathing", "--brightness", "1", "--rainbow", "0", "--color", "FF6A00", "--speed", "0"])
+  for (const mode of ["spectrum", "wave"]) {
+    assert.deepStrictEqual(L.th80Command(keyboard, {...orange, mode, brightness: 100, speed: 0}),
+      [keyboard, "led", "--effect", mode, "--brightness", "9", "--rainbow", "1", "--speed", "9"])
+  }
+})
+test("TH80 probe distinguishes an absent helper or keyboard from a failure", () => {
+  assert.deepStrictEqual(L.th80ProbeCommand(keyboard).slice(-3), [keyboard, "--json", "status"])
+  assert.strictEqual(L.th80ProbeResult(0, '{"ok":true,"led":{"on":false}}'), "ready")
+  assert.strictEqual(L.th80ProbeResult(127, ""), "absent")
+  assert.strictEqual(L.th80ProbeResult(1, '{"ok":false,"code":"not_found"}'), "absent")
+  assert.strictEqual(L.th80ProbeResult(1, '{"ok":false,"code":"permission"}'), "error")
+  assert.strictEqual(L.th80ProbeResult(124, ""), "error")
+  assert.strictEqual(L.th80ProbeResult(0, "{}"), "error")
+})
+test("TH80 adds modes independently without targeting an OpenRGB device", () => {
+  const devices = [L.hpDevice(), L.th80Device()]
+  assert.deepStrictEqual(L.availableModes(devices), ["static", "breathing", "spectrum", "wave"])
+  assert.strictEqual(L.buildCommand(orange, devices), null)
+  assert.deepStrictEqual(L.buildCommand(orange, dev.concat(devices)), L.buildCommand(orange, dev))
 })
 
 console.log(passed + " tests passed")

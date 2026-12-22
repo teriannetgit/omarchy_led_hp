@@ -5,10 +5,11 @@ lighting from one place:
 
 - **HP OMEN desktop case/fan lighting** — which OpenRGB does not support —
   through HP's own BIOS lighting interface (worked out on an OMEN 16L TG03).
+- **EPOMAKER TH80 Pro V2 keyboard** over wired USB using `th80ctl`.
 - **Anything [OpenRGB](https://openrgb.org) supports** (USB and SMBus RGB
   devices; developed with a Razer Firefly V2 mousepad).
 
-Both parts are optional: use either one, or both.
+Use any combination of these devices.
 
 <p align="center"><img src="preview.png" alt="The RGB Lights card: devices, effects, colour swatches and brightness" width="360"></p>
 
@@ -23,12 +24,24 @@ The widget is a lightbulb in the bar.
 - Your choice is saved to `~/.local/state/teriannet.rgblights/state.json` and
   re-applied whenever the shell starts, since some devices forget their colour
   on reboot. Until you pick something the widget leaves your lights as they are.
-- Nothing polls: the widget only runs `openrgb` / the HP helper at start, on
+- Nothing polls: the widget only runs its device helpers at start, on
   Refresh, and when you change a setting.
 
 The HP case lighting shows **solid colours only** (no animation was found in its
 firmware); while an OpenRGB device runs an animated effect, the HP lights keep
 the chosen colour. Brightness on the HP lights is done by scaling the colour.
+
+### Keyboard lighting
+
+Install the TH80 widget's `~/.local/bin/th80ctl` and its USB access rule.
+Connect the keyboard by cable and click Refresh in RGB Lights. Check
+`th80ctl --json status` if the keyboard does not appear.
+
+Static and Breathing use the shared colour. Wave and Spectrum use the
+keyboard's own multicolour effects. Brightness maps to nine keyboard levels.
+For the closest colour match across devices, choose Static. The TH80 widget
+can still change keyboard lighting independently until the next RGB Lights
+change, Refresh or shell startup. Screen slots and images stay untouched.
 
 ## Requirements
 

@@ -131,6 +131,41 @@ function scaleColor(hex, brightness) {
   return out.toUpperCase()
 }
 
+// The optional TH80 helper owns USB access and preserves the screen settings.
+function th80Device() {
+  return { name: "EPOMAKER TH80 Pro V2", type: "Keyboard", kind: "th80",
+           modes: ["static", "breathing", "spectrum", "wave"] }
+}
+
+function th80ProbeCommand(helper) {
+  return boundedCommand([helper, "--json", "status"], PROBE_SECONDS, 4096)
+}
+
+function th80ProbeResult(code, output) {
+  if (code === 127) return "absent"
+  var result
+  try { result = JSON.parse(String(output).slice(0, 4096)) } catch (e) { return "error" }
+  if (code === 1 && result && result.code === "not_found") return "absent"
+  return code === 0 && result && result.ok === true && result.led &&
+    typeof result.led.on === "boolean" ? "ready" : "error"
+}
+
+function th80Command(helper, state) {
+  if (!state.on) return [helper, "led", "--off"]
+  var mode = modeById(state.mode) || MODES[0]
+  var level = Math.max(1, Math.round(clampInt(state.brightness, 0, 100, 100) * 9 / 100))
+  var args = [helper, "led", "--effect", mode.id, "--brightness", String(level)]
+  if (mode.usesColor) {
+    if (!validColor(state.color)) return null
+    args.push("--rainbow", "0", "--color", String(state.color).toUpperCase())
+  } else {
+    args.push("--rainbow", "1")
+  }
+  // The firmware uses 0 for fastest and 9 for slowest.
+  if (mode.usesSpeed) args.push("--speed", String(9 - Math.round(clampInt(state.speed, 0, 100, 50) * 9 / 100)))
+  return args
+}
+
 // The HP OMEN case/fan lighting, reached through the root helper omen-light
 // (installed by setup-hp-lighting.sh, run with a NOPASSWD sudo rule).
 // It shows a single static colour: no effects, no hardware brightness.
@@ -206,7 +241,7 @@ function buildCommand(state, devices) {
   var any = false
   for (var i = 0; i < devices.length; i++) {
     var d = devices[i]
-    if (d.kind === "hp") continue
+    if (d.kind && d.kind !== "openrgb") continue
     var idx = clampInt(d.index, 0, MAX_DEVICES - 1, -1)
     if (idx < 0) continue
     any = true
