@@ -169,9 +169,10 @@ var HP_OUTPUT_BYTES = 256
 
 // argv only: the command and its arguments are passed as positional
 // parameters, never spliced into the script text.
-function boundedCommand(argv, seconds, maxBytes) {
+function boundedCommand(argv, seconds, maxBytes, includeErrors) {
+  var redirect = includeErrors ? "2>&1" : "2>/dev/null"
   return ["bash", "-c",
-    "set -o pipefail; s=$1 n=$2; shift 2; timeout -k 2 \"$s\" \"$@\" 2>/dev/null | head -c \"$n\"",
+    "set -o pipefail; s=$1 n=$2; shift 2; timeout -k 2 \"$s\" \"$@\" " + redirect + " | head -c \"$n\"",
     "bounded", String(seconds), String(maxBytes)].concat(argv)
 }
 
@@ -181,7 +182,15 @@ function limitedCommand(argv, seconds) {
 }
 
 function hpProbeCommand() {
-  return boundedCommand(["sudo", "-n", HP_HELPER, "get-color"], PROBE_SECONDS, HP_OUTPUT_BYTES)
+  return boundedCommand(["sudo", "-n", HP_HELPER, "get-color"], PROBE_SECONDS, HP_OUTPUT_BYTES, true)
+}
+
+// Never display raw command output in the popup.
+function hpProbeError(code, output) {
+  if (code === 124) return "error.hpProbe"
+  if (code === 0 && parseHpColor(output)) return ""
+  if (/acpi_call.*Key was rejected by service/.test(output)) return "error.hpSignature"
+  return "error.hpUnavailable"
 }
 
 function openrgbProbeCommand() {

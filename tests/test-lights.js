@@ -3,7 +3,7 @@ const fs = require("fs")
 const path = require("path")
 const assert = require("assert")
 const src = fs.readFileSync(path.join(__dirname, "../Lights.js"), "utf8").replace(".pragma library", "")
-const L = new Function(src + "\nreturn { MODES, PRESETS, parseDevices, parseState, serializeState, buildCommand, scaleColor, availableModes, validColor, hpDevice, hpCommand, parseHpColor, scaleColorGamma, boundedCommand, limitedCommand, hpProbeCommand, openrgbProbeCommand, PROBE_SECONDS, MAX_OUTPUT, HP_OUTPUT_BYTES }")()
+const L = new Function(src + "\nreturn { MODES, PRESETS, parseDevices, parseState, serializeState, buildCommand, scaleColor, availableModes, validColor, hpDevice, hpCommand, parseHpColor, scaleColorGamma, boundedCommand, limitedCommand, hpProbeCommand, hpProbeError, openrgbProbeCommand, PROBE_SECONDS, MAX_OUTPUT, HP_OUTPUT_BYTES }")()
 
 let passed = 0
 function test(name, fn) { fn(); passed++; console.log("ok - " + name) }
@@ -147,6 +147,16 @@ test("bounded command reports a missing program as 127", () => {
 test("bounded command never splices arguments into the script", () => {
   const r = runArgv(L.boundedCommand(["printf", "%s", "$(echo pwned); `id`"], 5, 100))
   assert.deepStrictEqual(r, { code: 0, out: "$(echo pwned); `id`" })
+})
+
+test("HP probe distinguishes rejected module keys from other failures", () => {
+  const message = "modprobe: ERROR: could not insert 'acpi_call': Key was rejected by service"
+  const r = runArgv(L.boundedCommand(["bash", "-c", 'echo "$1" >&2; exit 1', "_", message], 5, L.HP_OUTPUT_BYTES, true))
+  assert.strictEqual(L.hpProbeError(r.code, r.out), "error.hpSignature")
+  assert.strictEqual(L.hpProbeError(124, ""), "error.hpProbe")
+  assert.strictEqual(L.hpProbeError(1, "abcdef"), "error.hpUnavailable")
+  assert.strictEqual(L.hpProbeError(0, "FAIL"), "error.hpUnavailable")
+  assert.strictEqual(L.hpProbeError(0, "abcdef"), "")
 })
 
 test("probe commands are bounded", () => {

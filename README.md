@@ -76,6 +76,13 @@ for sudo; read [Security and safety](#security-and-safety) first):
 sudo -n omen-light get-color     # prints the current colour, e.g. ff0000
 ```
 
+If HP lighting disappears after reboot, run the colour check above again.
+If modprobe reports `Key was rejected by service`, the running kernel does
+not trust the module signature. This can happen under Secure Boot even when
+`dkms status` shows the module as installed. Use a build of `acpi_call` signed
+by a key the running kernel trusts. Once the check returns six hex digits,
+click Refresh in RGB Lights.
+
 To update: `omarchy plugin update teriannet.rgblights`, or `git pull` and
 `./install.sh` again in a checkout. If the helper changed (or you edit
 `helper/omen-light`), run `./setup-hp-lighting.sh` again: it updates only the

@@ -24,5 +24,7 @@
   "hpDevice": "HP OMEN case lighting",
   "hpStatic": "The HP case lighting shows a solid colour in every effect.",
   "error.hp": "The HP case lighting could not be changed.",
+  "error.hpSignature": "HP lighting unavailable. The kernel rejected the acpi_call signing key.",
+  "error.hpUnavailable": "HP lighting unavailable. Run sudo -n /usr/local/bin/omen-light get-color in a terminal for details.",
   "error.hpProbe": "The HP lighting helper did not answer in time. Use Refresh to try again."
 }

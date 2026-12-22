@@ -243,9 +243,8 @@ BarWidget {
     command: Lights.hpProbeCommand()
     stdout: StdioCollector { id: hpProbeOut }
     onExited: function(exitCode) {
-      // No helper rule or no answer just means no HP lighting; only a stall is reported.
-      if (exitCode === 124) root.hpProbeDone(false, strings.t("error.hpProbe"))
-      else root.hpProbeDone(exitCode === 0 && Lights.parseHpColor(hpProbeOut.text) !== "", "")
+      var errorKey = Lights.hpProbeError(exitCode, hpProbeOut.text)
+      root.hpProbeDone(!errorKey, errorKey ? strings.t(errorKey) : "")
     }
   }
 
