@@ -159,6 +159,13 @@ test("HP probe distinguishes rejected module keys from other failures", () => {
   assert.strictEqual(L.hpProbeError(0, "abcdef"), "")
 })
 
+test("HP probe accepts firmware with no stored colour, not other failures", () => {
+  assert.strictEqual(L.hpProbeError(1, "FAIL 0\n"), "")
+  assert.strictEqual(L.hpProbeError(1, "FAIL 5\n"), "error.hpUnavailable")
+  assert.strictEqual(L.hpProbeError(1, "FAIL 01\n"), "error.hpUnavailable")
+  assert.strictEqual(L.hpProbeError(124, "FAIL 0\n"), "error.hpProbe")
+})
+
 test("probe commands are bounded", () => {
   const hp = L.hpProbeCommand(), orgb = L.openrgbProbeCommand()
   assert.deepStrictEqual(hp.slice(3), ["bounded", String(L.PROBE_SECONDS), String(L.HP_OUTPUT_BYTES), "sudo", "-n", "/usr/local/bin/omen-light", "get-color"])

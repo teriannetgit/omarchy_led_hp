@@ -225,6 +225,10 @@ function hpProbeCommand() {
 function hpProbeError(code, output) {
   if (code === 124) return "error.hpProbe"
   if (code === 0 && parseHpColor(output)) return ""
+  // The firmware can come up with no colour stored: the helper then reports
+  // "FAIL 0" (return code 0 is success). Writing a colour fills the table, so
+  // this counts as available; if the write fails, hpProc shows its own error.
+  if (code === 1 && String(output || "").trim() === "FAIL 0") return ""
   if (/acpi_call.*Key was rejected by service/.test(output)) return "error.hpSignature"
   return "error.hpUnavailable"
 }

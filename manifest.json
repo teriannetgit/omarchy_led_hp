@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "teriannet.rgblights",
   "name": "RGB Lights",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "author": "teriannet",
   "description": "Control RGB lighting (OpenRGB devices, HP OMEN case lighting and EPOMAKER TH80 Pro V2 keyboards) from the bar",
   "kinds": ["bar-widget"],

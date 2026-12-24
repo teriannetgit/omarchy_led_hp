@@ -296,7 +296,7 @@ BarWidget {
     }
   }
 
-  // Asks the HP helper for the current colour; any answer means it works.
+  // Asks the HP helper for the current colour (none stored yet is fine too).
   Process {
     id: hpProbeProc
     command: Lights.hpProbeCommand()
